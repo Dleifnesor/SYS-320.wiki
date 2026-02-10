@@ -6,7 +6,7 @@
 **Command:**
 ```powershell
 # Get IPv4 Address from Ethernet0 Interface
-(Get-NetIPAddress -InterfaceAlias -ilike "Ethernet0").IPAddress
+(Get-NetIPAddress | Where-Object {$_.InterfaceAlias -ilike "Ethernet*"}).IPAddress
 ```
 
 **Result:**
