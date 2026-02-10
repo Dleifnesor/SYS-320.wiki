@@ -92,21 +92,15 @@ Get-Service | Where-Object {$_.Status -eq 'Stopped'} | Sort-Object Name
 - If Chrome IS running: Stop all Chrome instances
 
 ```powershell
-# Check if Chrome is running
-$chromeProcess = Get-Process -Name "chrome" -ErrorAction SilentlyContinue
+$chrome = Get-Process -Name "chrome" -ErrorAction SilentlyContinue
 
-if ($chromeProcess) {
-    # Chrome is running - stop it
-    Write-Host "Chrome is running. Stopping all Chrome processes..." -ForegroundColor Yellow
+if ($chrome) {
     Stop-Process -Name "chrome" -Force
-    Write-Host "Chrome has been stopped." -ForegroundColor Green
 } else {
-    # Chrome is not running - start it
-    Write-Host "Chrome is not running. Starting Chrome..." -ForegroundColor Yellow
     Start-Process "chrome.exe" "https://www.champlain.edu"
-    Write-Host "Chrome started and navigated to Champlain.edu" -ForegroundColor Green
 }
 ```
+
 
 **Save as:** `Manage-Chrome.ps1`
 
