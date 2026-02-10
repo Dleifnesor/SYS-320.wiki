@@ -1,3 +1,12 @@
+# PowerShell Lab Documentation
+
+## Objective
+Complete the commands to obtain the results given
+
+## Deliverables
+Take screenshot for every command returning the results as intended (showing full command)
+
+---
 
 ## Part-1 Networking
 
@@ -5,7 +14,7 @@
 
 **Command:**
 ```powershell
-# Get IPv4 Address from Ethernet0 Interface
+# Get IPv4 Address from Ethernet Interface
 (Get-NetIPAddress | Where-Object {$_.InterfaceAlias -ilike "Ethernet*"}).IPAddress
 ```
 
@@ -16,7 +25,8 @@
 
 **Explanation:**
 - `Get-NetIPAddress` retrieves IP address configuration
-- `-InterfaceAlias -ilike "Ethernet0"` filters for the Ethernet0 interface
+- Pipeline `|` passes all IP addresses to the next command
+- `Where-Object {$_.InterfaceAlias -ilike "Ethernet*"}` filters for interfaces with "Ethernet" in the name
 - `.IPAddress` property extracts just the IP address value
 
 ---
@@ -25,8 +35,9 @@
 
 **Command:**
 ```powershell
-# Get IPv4 PrefixLength from Ethernet0 Interface
-(Get-NetIPAddress -AddressFamily IPv4 | Where-Object {$_.InterfaceAlias -ilike "Ethernet*"}).PrefixLength```
+# Get IPv4 PrefixLength from Ethernet Interface
+(Get-NetIPAddress -AddressFamily IPv4 | Where-Object {$_.InterfaceAlias -ilike "Ethernet*"}).PrefixLength
+```
 
 **Result:**
 ```
@@ -35,7 +46,8 @@
 
 **Explanation:**
 - `-AddressFamily IPv4` filters for IPv4 addresses only
-- `Where-Object` filters the results where InterfaceAlias matches "Ethernet0"
+- Pipeline passes results to `Where-Object`
+- `Where-Object {$_.InterfaceAlias -ilike "Ethernet*"}` filters for interfaces with "Ethernet" in the name (wildcard match)
 - `.PrefixLength` extracts the subnet mask length (CIDR notation)
 
 ---
@@ -50,7 +62,7 @@ Get-WmiObject -List | Where-Object {$_.Name -ilike "Win32_Net*"} | Sort-Object N
 ```
 
 **Result:**
-
+```
 NameSpace: ROOT\cimv2
 
 Name                     Methods              Properties
@@ -92,7 +104,7 @@ Get-CimInstance Win32_NetworkAdapterConfiguration -Filter "DHCPEnabled=true" | S
 **Command:**
 ```powershell
 # Get dns server ips and display only the first one
-(Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object {$_.InterfaceAlias -ilike "Ethernet0"}).ServerAddresses[0]
+(Get-DnsClientServerAddress -AddressFamily IPv4 | Where-Object {$_.InterfaceAlias -ilike "Ethernet*"}).ServerAddresses[0]
 ```
 
 **Result:**
@@ -103,7 +115,7 @@ Get-CimInstance Win32_NetworkAdapterConfiguration -Filter "DHCPEnabled=true" | S
 **Explanation:**
 - `Get-DnsClientServerAddress` retrieves DNS server addresses
 - `-AddressFamily IPv4` filters for IPv4 addresses
-- `Where-Object` filters for Ethernet0 interface
+- `Where-Object {$_.InterfaceAlias -ilike "Ethernet*"}` filters for Ethernet interfaces with wildcard matching
 - `.ServerAddresses[0]` selects only the first DNS server from the array
 
 ---
@@ -190,7 +202,7 @@ $filePath = Join-Path $folderPath "out.csv"
 
 # List all the files that has the extension ".ps1" and
 # Save the results to out.csv file
-$files | Where-Object {$_.Name -eq ".ps1"} | Select-Object Name, Length, LastWriteTime | Export-Csv -Path $filePath
+$files | Where-Object {$_.Extension -eq ".ps1"} | Select-Object Name, Length, LastWriteTime | Export-Csv -Path $filePath
 ```
 
 **Result:**
@@ -206,8 +218,8 @@ Mode        LastWriteTime      Length Name
 
 **Explanation:**
 - `Get-ChildItem` retrieves all files in directory
-- `Where-Object {$_.Name -eq ".ps1"}` filters for .ps1 files
-- `Select-Object` chooses specific properties to export
+- `Where-Object {$_.Extension -eq ".ps1"}` filters for files with .ps1 extension
+- `Select-Object` chooses specific properties to export (Name, Length, LastWriteTime)
 - `Export-Csv` saves results to CSV file in outfolder
 
 ---
@@ -243,10 +255,10 @@ Mode        LastWriteTime      Length Name
 ```
 
 **Explanation:**
-- `Get-ChildItem -Recurse -File` gets all files recursively
+- `Get-ChildItem -Recurse -File` gets all files recursively (including subdirectories)
 - `Where-Object {$_.Extension -eq '.csv'}` filters for CSV files
-- `Rename-Item` with `-replace` changes .csv to .log
-- Final `Get-ChildItem -Recurse -File` displays all files after changes
+- `Rename-Item -NewName {$_.Name -replace '.csv', '.log'}` changes .csv extension to .log using string replacement
+- Final `Get-ChildItem -Recurse -File` displays all files after the rename operation
 
 ---
 
