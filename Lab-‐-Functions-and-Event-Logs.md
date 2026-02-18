@@ -1,120 +1,192 @@
 
-## 1) Get Login and Logoff Records from Windows Events
+## Script 1 — `functions.ps1`
 
-Get login and logoff records from Windows Events using `Get-EventLog`:
-
-```powershell
-# Get login and logoff records from Windows Events
-Get-EventLog <LogName> -source Microsoft-Windows-<SourceName>
-```
-
-**Example Output:**
-
-| Index | Time         | EntryType   | Source              | InstanceID | Message       |
-|-------|-------------|-------------|---------------------|------------|---------------|
-| 1256  | Jan 26 07:42 | Information | Microsoft-Windows-... | 7001       | User Logon    |
-| 1202  | Jan 21 16:27 | Information | Microsoft-Windows-... | 7002       | User Logoff   |
-
----
-
-## 2) Create Custom Objects from Event Logs
-
-Create an empty array. Loop over each log returned by `Get-EventLog` and process the records one by one to form a new custom return object.
-
-### A) New Object Properties
-
-The new object will have 4 properties for display:
-
-1. **Time** — `TimeGenerated` obtained originally from event logs
-2. **Id** — `InstanceId` obtained originally from event logs
-3. **Event** — Depending on the value of `InstanceID`, it will be `Logon` or `Logoff`
-4. **User** — Obtained from the `ReplacementStrings` (an array) obtained originally from event logs
-
-### B) Time Range
-
-Event logs will be obtained for the last **14 days**.
-
----
-
-## 3) Translate User SID to Username
-
-Use `System.Security.Principal.SecurityIdentifier` to translate the user ID to a username. Do this on the **User** property.
-
-**Expected Output:**
-
-| Time                    | Id   | Event  | User                         |
-|-------------------------|------|--------|------------------------------|
-| 1/26/2024 7:42:24 AM   | 7001 | Logon  | DESKTOP-7QJFFJL\champuser   |
-| 1/21/2024 4:27:22 PM   | 7002 | Logoff | DESKTOP-7QJFFJL\champuser   |
-| 1/21/2024 4:21:23 PM   | 7001 | Logon  | DESKTOP-7QJFFJL\champuser   |
-| 1/21/2024 4:20:39 PM   | 7002 | Logoff | DESKTOP-7QJFFJL\champuser   |
-
----
-
-## 4) Turn Script into a Function
-
-Convert your script into a function such that:
-
-- **A)** It will take **1 input variable** and return the table of results.
-- **B)** The input is the **number of days** for which you will obtain the logs.
-- **C)** Call your function with the parameter and print the results on the screen.
-
----
-
-## 5) Create a Function for Start and Shutdown Times
-
-Create another function to obtain computer **start** and **shut-down** times. The returned object will have the same properties as your first function.
-
-### Object Properties
-
-1. **Time** — `TimeGenerated` obtained originally from event logs
-2. **Id** — `EventId` *(Not InstanceId)* obtained originally from event logs
-3. **Event** — Assign a custom string value based on `EventId`
-4. **User** — Use the constant value: `"System"`
-
-### Event IDs
-
-- **Shutdown:** `6006`
-- **Startup:** Find the EventId yourself
-
-> **Note:** You can use a single function or two functions based on your choice.
-
-**Expected Output:**
-
-| Time                    | Id   | Event    | User   |
-|-------------------------|------|----------|--------|
-| 1/16/2024 9:15:17 AM   | 6006 | Shutdown | System |
-| 1/16/2024 9:15:48 AM   | 6005 | Startup  | System |
-| 1/16/2024 9:14:27 AM   | 6005 | Startup  | System |
-
----
-
-## 6) Create a Separate Script Using Dot Notation
-
-Create another script file and use **dot notation** to call functions from your first script file.
+This file defines both functions. It is **not meant to be run directly** — it is sourced by `main.ps1` via dot notation.
 
 ```powershell
-. (Join-Path $PSScriptRoot "<YourScriptName>.ps1")
+# functions.ps1
+# Contains two functions:
+#   1. Get-LoginLogoff   - retrieves Logon/Logoff events from the System log
+#   2. Get-StartupShutdown - retrieves system Startup/Shutdown events from the System log
+
+# ─────────────────────────────────────────────────────────────────────────────
+# FUNCTION 1: Get-LoginLogoff
+#   Input:  [int] $days  - how many days back to search
+#   Output: PSObject[]   - table with Time, Id, Event, User columns
+#
+# Event Source : Microsoft-Windows-Winlogon (System log)
+# Event IDs    : 7001 = Logon, 7002 = Logoff
+# User field   : ReplacementStrings[1] contains the user SID
+#                SID is translated to a readable username where possible
+# ─────────────────────────────────────────────────────────────────────────────
+function Get-LoginLogoff {
+    param(
+        [int]$days
+    )
+
+    # Pull only 7001 and 7002 events from the last $days days
+    $events = Get-EventLog -LogName System `
+                           -Source "Microsoft-Windows-Winlogon" `
+                           -After (Get-Date).AddDays(-$days) `
+                           -InstanceId 7001, 7002
+
+    $resultsTable = @()
+
+    for ($i = 0; $i -lt $events.Count; $i++) {
+
+        # Map Event ID to a human-readable label
+        $eventLabel = switch ($events[$i].EventID) {
+            7001 { "Logon" }
+            7002 { "Logoff" }
+        }
+
+        # ReplacementStrings[1] holds the user SID for Winlogon events
+        $rawUser = $events[$i].ReplacementStrings[1]
+
+        # Translate SID to a readable NTAccount (DOMAIN\Username) where possible
+        $translatedUser = try {
+            $sid = New-Object System.Security.Principal.SecurityIdentifier($rawUser)
+            $sid.Translate([System.Security.Principal.NTAccount]).Value
+        } catch {
+            $rawUser  # Fall back to raw SID if translation fails
+        }
+
+        $resultsTable += [PSCustomObject]@{
+            "Time"  = $events[$i].TimeGenerated
+            "Id"    = $events[$i].EventID
+            "Event" = $eventLabel
+            "User"  = $translatedUser
+        }
+    }
+
+    return $resultsTable
+}
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# FUNCTION 2: Get-StartupShutdown
+#   Input:  [int] $days  - how many days back to search
+#   Output: PSObject[]   - table with Time, Id, Event, User columns
+#
+# Event Source : EventLog (System log)
+# Event IDs    : 6005 = System Startup, 6006 = System Shutdown
+# User field   : Hardcoded to "System" (no user context for these events)
+# ─────────────────────────────────────────────────────────────────────────────
+function Get-StartupShutdown {
+    param(
+        [int]$days
+    )
+
+    # Pull only 6005 and 6006 events from the last $days days
+    $events = Get-EventLog -LogName System `
+                           -Source "EventLog" `
+                           -After (Get-Date).AddDays(-$days) `
+                           -InstanceId 6005, 6006
+
+    $resultsTable = @()
+
+    for ($i = 0; $i -lt $events.Count; $i++) {
+
+        # Map Event ID to a human-readable label
+        $eventLabel = switch ($events[$i].EventID) {
+            6005 { "System Startup" }
+            6006 { "System Shutdown" }
+        }
+
+        $resultsTable += [PSCustomObject]@{
+            "Time"  = $events[$i].TimeGenerated
+            "Id"    = $events[$i].EventID
+            "Event" = $eventLabel
+            "User"  = "System"
+        }
+    }
+
+    return $resultsTable
+}
 ```
 
-### Main Script Example Structure
+---
+
+## Script 2 — `main.ps1`
+
+This file uses **dot notation** to load `functions.ps1` and then calls both functions.
 
 ```powershell
-. (Join-Path $PSScriptRoot "String-Helper.ps1")
+# main.ps1
+# Uses dot notation to import functions defined in functions.ps1,
+# then calls each function and displays the results.
 
-clear
+# ─────────────────────────────────────────────────────────────────────────────
+# Dot notation: loads functions.ps1 into the current scope
+# The . (dot) followed by the path executes the script in THIS scope,
+# making Get-LoginLogoff and Get-StartupShutdown available here.
+# ─────────────────────────────────────────────────────────────────────────────
+. "$PSScriptRoot\functions.ps1"
 
-# Get Login and Logoffs from the last 15 days
-$loginoutsTable = <FunctionCall>
-$loginoutsTable
+# ─────────────────────────────────────────────────────────────────────────────
+# Call Get-LoginLogoff with 14 days and display results
+# ─────────────────────────────────────────────────────────────────────────────
+Write-Host "=== Login and Logoff Events (Last 14 Days) ===" -ForegroundColor Cyan
+$loginResults = Get-LoginLogoff -days 14
+$loginResults | Format-Table -AutoSize
 
-# Get Shut Downs from the last 25 days
-$shutdownsTable = <FunctionCall>
-$shutdownsTable
-
-# Get Start Ups from the last 25 days
-$startupsTable = <FunctionCall>
-$startupsTable
+# ─────────────────────────────────────────────────────────────────────────────
+# Call Get-StartupShutdown with 14 days and display results
+# ─────────────────────────────────────────────────────────────────────────────
+Write-Host "=== System Startup and Shutdown Events (Last 14 Days) ===" -ForegroundColor Cyan
+$startupResults = Get-StartupShutdown -days 14
+$startupResults | Format-Table -AutoSize
 ```
 
-> **P.S.** In the example, two different functions were used to obtain shut-downs and starts. You can use a single function or two functions based on your choice.
+---
+
+## Key Concepts Explained
+
+### Dot Notation
+```powershell
+. "$PSScriptRoot\functions.ps1"
+```
+The leading `.` (dot-source operator) runs `functions.ps1` in the **current scope** rather than a child scope. This makes any functions, variables, or aliases defined in that file available to the calling script. Without the dot, the functions would be created and immediately discarded in a temporary child scope.
+
+`$PSScriptRoot` resolves to the directory containing the currently running script — this keeps the path relative so it works on any machine.
+
+### SID Translation
+```powershell
+$sid = New-Object System.Security.Principal.SecurityIdentifier($rawUser)
+$sid.Translate([System.Security.Principal.NTAccount]).Value
+```
+Winlogon events store the user as a **Security Identifier (SID)** — a numeric string like `S-1-5-21-2392754933-...`. This code converts that SID into a human-readable `DOMAIN\Username` string using .NET's `SecurityIdentifier` class. A `try/catch` wraps it so that well-known SIDs or SIDs for deleted accounts fall back to displaying the raw SID instead of throwing an error.
+
+### Event ID Reference
+
+| Log | Source | Event ID | Meaning |
+|-----|--------|----------|---------|
+| System | Microsoft-Windows-Winlogon | 7001 | User Logon |
+| System | Microsoft-Windows-Winlogon | 7002 | User Logoff |
+| System | EventLog | 6005 | System Startup (Event Log service started) |
+| System | EventLog | 6006 | System Shutdown (Event Log service stopped) |
+
+---
+
+## Expected Output
+
+```
+=== Login and Logoff Events (Last 14 Days) ===
+
+Time                   Id  Event   User
+----                   --  -----   ----
+1/26/2024 7:42:24 AM  7001 Logon   DESKTOP-ABC\Dan
+1/21/2024 4:27:22 PM  7002 Logoff  DESKTOP-ABC\Dan
+1/21/2024 4:21:23 PM  7001 Logon   DESKTOP-ABC\Dan
+1/21/2024 4:20:39 PM  7002 Logoff  DESKTOP-ABC\Dan
+
+=== System Startup and Shutdown Events (Last 14 Days) ===
+
+Time                   Id    Event             User
+----                   --    -----             ----
+1/26/2024 7:40:11 AM  6005  System Startup    System
+1/21/2024 4:28:05 PM  6006  System Shutdown   System
+```
+
+---
+
