@@ -1,10 +1,14 @@
-# Create the Test HTML File
+# Create the files
 
-5. Navigate to the folder `C:\xampp\htdocs`
+1. install apachefriends xampp
 
-6. Create a new file here called `ToBeScraped.html`
+2. start the apache server and the php server
 
-7. Add the following content:
+3. Navigate to the folder `C:\xampp\htdocs`
+
+4. Create a new file here called `ToBeScraped.html`
+
+5. Add the following content:
 
 ```html
 <html>
@@ -38,13 +42,13 @@
 </html>
 ```
 
-8. Access to your web page from your web browser and make sure your page works
+6. Access to your web page from your web browser and make sure your page works
 
 ## PowerShell ISE Deliverables
 
 **Run and obtain the results from 9-13. Share screenshots that include both the code and the result.** (Access to your web page as WEB PAGE, and not as the file. Using Invoke-WebRequest is a must.)
 
-### 9. Get the link count from your web page
+### 7. Get the link count from your web page
 
 ```powershell
 $scraped_page = Invoke-WebRequest -Uri http://10.0.17.6/ToBeScraped.html
@@ -53,7 +57,7 @@ $scraped_page = Invoke-WebRequest -Uri http://10.0.17.6/ToBeScraped.html
 $scraped_page
 ```
 
-### 10. Get the links as HTML elements
+### 8. Get the links as HTML elements
 
 ```powershell
 # Display links as HTML Element
@@ -70,7 +74,7 @@ tagName   : A
 href      : https://www.w3schools.com/tags/
 ```
 
-### 11. Get the links and display only the URL and its text
+### 9. Get the links and display only the URL and its text
 
 ```powershell
 # Display only URL and its text
@@ -83,7 +87,7 @@ outerText : HTML Tags.
 href      : https://www.w3schools.com/tags/
 ```
 
-### 12. Get outer text of every element with the tag h2
+### 10. Get outer text of every element with the tag h2
 
 ```powershell
 $h2s = $scraped_page.ParsedHtml.body.getElementsByTagName("h2") | Select outerText
@@ -98,7 +102,7 @@ Hi, I am the second Div with h2 , span , and br tags
 To learn more about tags: ...
 ```
 
-### 13. Print innerText of every div element that has the class as "div-1"
+### 11. Print innerText of every div element that has the class as "div-1"
 
 ```powershell
 # Print innerText of every div element that has the class as "div-1"
