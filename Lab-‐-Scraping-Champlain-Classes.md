@@ -1,3 +1,4 @@
+
 ## Setup
 
 1. Copy `Courses2026SP.html` into `C:\xampp\htdocs\`
@@ -19,13 +20,6 @@ Scraping Champlain Classes/
 ---
 
 ## Get-CourseTable.ps1
-
-Contains both the scraper and the translator. Dot-source this file from any other script to load both functions.
-
-Column notes:
-- `Number` from the HTML is renamed to `Class Code`
-- `Times` is split into `Time Start` and `Time End` on the `-` separator
-- TBA rows (9 cells) get an empty string inserted at index 5 before column mapping to fix the column shift
 
 ```powershell
 function Get-CourseTable {
@@ -54,40 +48,32 @@ function Get-CourseTable {
         $comCells = @($rows[$i].getElementsByTagName("td"))
         if ($comCells.Count -eq 0) { continue }
 
-        # Extract all innerText into a plain string array before any manipulation
+        # Extract all innerText into a plain string array first
+        # so no COM method calls happen after this point
         $vals = @()
         foreach ($cell in $comCells) {
             $vals += $cell.innerText.Trim()
         }
 
         # TBA rows omit Times column (9 strings instead of 10)
-        # Insert empty string at index 5 to realign columns
+        # Insert empty string at index 5 to realign all subsequent columns
         if ($vals.Count -eq 9) {
             $vals = $vals[0..4] + @("") + $vals[5..8]
         }
 
-        $obj = [PSCustomObject]@{}
+        # Map values to headers directly into a hashtable then cast to PSCustomObject
+        $hash = [ordered]@{}
         for ($j = 0; $j -lt $headers.Count; $j++) {
-            $v = if ($j -lt $vals.Count) { $vals[$j] } else { "" }
-            $obj | Add-Member -NotePropertyName $headers[$j] -NotePropertyValue $v
+            $hash[$headers[$j]] = if ($j -lt $vals.Count) { $vals[$j] } else { "" }
         }
 
-        # Rename Number -> Class Code
-        $obj | Add-Member -NotePropertyName "Class Code" -NotePropertyValue $obj.Number
-        $obj.PSObject.Properties.Remove("Number")
+        # Add Class Code alias and split Times into Time Start / Time End
+        $hash["Class Code"] = $hash["Number"]
+        $timeParts = $hash["Times"] -split "-", 2
+        $hash["Time Start"] = $timeParts[0]
+        $hash["Time End"]   = if ($timeParts.Count -gt 1) { $timeParts[1] } else { "" }
 
-        # Split Times -> Time Start / Time End
-        $times = $obj.Times
-        if ($times -match "^(.+?)-(.+)$") {
-            $obj | Add-Member -NotePropertyName "Time Start" -NotePropertyValue $Matches[1]
-            $obj | Add-Member -NotePropertyName "Time End"   -NotePropertyValue $Matches[2]
-        } else {
-            $obj | Add-Member -NotePropertyName "Time Start" -NotePropertyValue $times
-            $obj | Add-Member -NotePropertyName "Time End"   -NotePropertyValue ""
-        }
-        $obj.PSObject.Properties.Remove("Times")
-
-        $courses += $obj
+        $courses += [PSCustomObject]$hash
     }
 
     return $courses
@@ -150,7 +136,7 @@ $FullTable | Where-Object { $_.Instructor -eq "Furkan Paligu" } |
 # ii) List all the classes in FREE 105 on Wednesdays, only display Class Code and Times
 Write-Host "`n--- ii) FREE 105 on Wednesdays (Class Code + Times) ---`n"
 $translated | Where-Object {
-    $_.Location -eq "FREE 105" -and
+    $_.Location -like "*FREE 105*" -and
     $_.Days -contains "Wednesday"
 } | Select-Object "Time Start", "Time End", "Class Code"
 
