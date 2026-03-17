@@ -1,4 +1,3 @@
-
 ## Setup
 
 1. Copy `Courses2026SP.html` into `C:\xampp\htdocs\`
