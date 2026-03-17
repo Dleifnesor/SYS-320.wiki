@@ -1,4 +1,12 @@
 
+## Bug Fix — COM Collection Indexing
+
+`getElementsByTagName` returns a COM object (`__ComObject`), not a native PowerShell array. Integer indexing (`$collection[$j]`) on a raw COM collection returns `$null`, which is why every cell access throws `InvokeMethodOnNull`.
+
+Fix: wrap every `getElementsByTagName` call in `@()` to coerce the result into a real PS array before indexing into it. Also switch `.length` to `.Count` to stay consistent with PS array semantics.
+
+---
+
 ## Setup
 
 1. Copy `Courses2026SP.html` into `C:\xampp\htdocs\`
@@ -33,27 +41,28 @@ function Get-CourseTable {
 
     $response = Invoke-WebRequest -Uri $Url
     $table    = $response.ParsedHtml.getElementsByTagName("table") | Select-Object -First 1
-    $rows     = $table.getElementsByTagName("tr")
+
+    # @() forces the COM collection into a real PS array so integer indexing works
+    $rows = @($table.getElementsByTagName("tr"))
 
     # Pull headers from <th> tags; fall back to first row <td> if no <th> present
-    $headers = @()
-    $firstRow = $rows[0]
-    $headerCells = $firstRow.getElementsByTagName("th")
-    if ($headerCells.length -eq 0) {
-        $headerCells = $firstRow.getElementsByTagName("td")
+    $headers     = @()
+    $headerCells = @($rows[0].getElementsByTagName("th"))
+    if ($headerCells.Count -eq 0) {
+        $headerCells = @($rows[0].getElementsByTagName("td"))
     }
     foreach ($cell in $headerCells) {
         $headers += $cell.innerText.Trim()
     }
 
     $courses = @()
-    for ($i = 1; $i -lt $rows.length; $i++) {
-        $cells = $rows[$i].getElementsByTagName("td")
-        if ($cells.length -eq 0) { continue }
+    for ($i = 1; $i -lt $rows.Count; $i++) {
+        $cells = @($rows[$i].getElementsByTagName("td"))
+        if ($cells.Count -eq 0) { continue }
 
         $obj = [PSCustomObject]@{}
         for ($j = 0; $j -lt $headers.Count; $j++) {
-            $val = if ($j -lt $cells.length) { $cells[$j].innerText.Trim() } else { "" }
+            $val = if ($j -lt $cells.Count) { $cells[$j].innerText.Trim() } else { "" }
             $obj | Add-Member -NotePropertyName $headers[$j] -NotePropertyValue $val
         }
         $courses += $obj
@@ -193,4 +202,3 @@ $courses |
 - [ ] Screenshot of query iv result
 - [ ] GitHub link with all three `.ps1` files
 
----
