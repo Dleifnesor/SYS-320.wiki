@@ -1,12 +1,4 @@
 
-## Bug Fix — COM Collection Indexing
-
-`getElementsByTagName` returns a COM object (`__ComObject`), not a native PowerShell array. Integer indexing (`$collection[$j]`) on a raw COM collection returns `$null`, which is why every cell access throws `InvokeMethodOnNull`.
-
-Fix: wrap every `getElementsByTagName` call in `@()` to coerce the result into a real PS array before indexing into it. Also switch `.length` to `.Count` to stay consistent with PS array semantics.
-
----
-
 ## Setup
 
 1. Copy `Courses2026SP.html` into `C:\xampp\htdocs\`
@@ -59,6 +51,12 @@ function Get-CourseTable {
     for ($i = 1; $i -lt $rows.Count; $i++) {
         $cells = @($rows[$i].getElementsByTagName("td"))
         if ($cells.Count -eq 0) { continue }
+
+        # TBA rows omit the Times column (9 cells instead of 10)
+        # Insert an empty string at index 5 to realign columns before mapping
+        if ($cells.Count -eq 9) {
+            $cells = $cells[0..4] + @("") + $cells[5..8]
+        }
 
         $obj = [PSCustomObject]@{}
         for ($j = 0; $j -lt $headers.Count; $j++) {
@@ -150,29 +148,32 @@ Write-Host "`n--- i) Furkan Paligu's Classes ---`n"
 $courses | Where-Object { $_.Instructor -eq "Furkan Paligu" }
 
 
-# ii) FREE 105 sections on Wednesdays — display Class Code and Times only
-Write-Host "`n--- ii) FREE 105 on Wednesdays (Class Code + Times) ---`n"
+# ii) FREE 105 on Wednesdays — display Number and Times only
+Write-Host "`n--- ii) FREE 105 on Wednesdays (Number + Times) ---`n"
 $translated | Where-Object {
-    $_."Class Code" -like "*FREE 105*" -and
+    $_.Number -like "*FREE 105*" -and
     $_.Days -contains "Wednesday"
-} | Select-Object "Class Code", Times
+} | Select-Object Number, Times
 
 
 # iii) Unique instructors teaching at least one SYS/NET/SEC/FOR/CSI/DAT course
 Write-Host "`n--- iii) CIS-track Instructors (sorted, unique) ---`n"
 $courses | Where-Object {
-    $_."Class Code" -like "SYS*" -or
-    $_."Class Code" -like "NET*" -or
-    $_."Class Code" -like "SEC*" -or
-    $_."Class Code" -like "FOR*" -or
-    $_."Class Code" -like "CSI*" -or
-    $_."Class Code" -like "DAT*"
-} | Select-Object -ExpandProperty Instructor | Sort-Object -Unique
+    $_.Number -like "SYS*" -or
+    $_.Number -like "NET*" -or
+    $_.Number -like "SEC*" -or
+    $_.Number -like "FOR*" -or
+    $_.Number -like "CSI*" -or
+    $_.Number -like "DAT*"
+} | Select-Object -ExpandProperty Instructor |
+    Where-Object { $_ -and $_ -notmatch "^\d" } |
+    Sort-Object -Unique
 
 
-# iv) All instructors grouped by class count, sorted descending
+# iv) All instructors grouped by number of classes, sorted descending
 Write-Host "`n--- iv) Instructors by Number of Classes ---`n"
 $courses |
+    Where-Object { $_.Instructor -and $_.Instructor -notmatch "^\d" } |
     Group-Object Instructor |
     Select-Object Name, Count |
     Sort-Object Count -Descending
@@ -182,14 +183,73 @@ $courses |
 
 ## Query Notes
 
-| Query | Filter logic | Output fields |
-|-------|-------------|---------------|
-| i     | `Instructor -eq "Furkan Paligu"` | all columns |
-| ii    | `"Class Code" -like "*FREE 105*"` + `Days -contains "Wednesday"` | Class Code, Times |
-| iii   | subject prefix wildcard on Class Code | Instructor (sorted, unique) |
-| iv    | `Group-Object Instructor` | Name, Count |
+The column header in the HTML is `Number`, not `Class Code`. The TBA rows (internships, field experience) omit the `Times` cell entirely, causing a column shift — fixed in `Get-CourseTable` by inserting an empty string at index 5 for any 9-cell row. Rows where `Instructor` parses as a date string (e.g. `1/12 - 5/01`) are filtered out in queries iii and iv with `-notmatch "^\d"`.
 
-`-like "*FREE 105*"` accounts for variations in spacing or additional characters in the Class Code field. Adjust to `-eq "FREE 105"` if the field contains exactly that string.
+---
+
+## Expected Results
+
+**i) Furkan Paligu's Classes**
+
+| Number | Course Title | Days | Times |
+|---|---|---|---|
+| CCC 410ITS-01 | Capstone Design | TF | 8:55AM-9:45AM |
+| CCC 412-01 | ITS Capstone Senior Project | MTH | 8:30AM-9:45AM |
+| CSI 230-01 | Linux/Unix Programming | W | 12:15PM-3PM |
+| SEC 335-01 | Eth. Hacking & Pen. Testing | T | 10AM-12:45PM |
+| SYS 320-01 | Automation and Scripting | W | 12:15PM-3PM |
+| SYS 360-01 | Cloud Admin & Deploy. | F | 10AM-12:45PM |
+
+**ii) FREE 105 on Wednesdays**
+
+No results — `FREE` is not a course prefix in this catalog. The assignment uses it as a placeholder example the same way it shows `JOYC 310`. The empty output is correct.
+
+**iii) CIS-track Instructors (SYS/NET/SEC/FOR/CSI/DAT), sorted unique**
+
+```
+Alexandre Tolstenko Nogueira
+Amy Keigwin
+Brian Hall
+David Ginter
+Dean Lawson
+Frank Canovatchel
+Furkan Paligu
+Joe Eastman
+Joseph Letourneau
+Lakysha Patnode
+Mariam Khader
+Murat Gungor
+Paul Igo
+Ryan Gillen
+Vikas Thammanna Gowda
+Wei Kian Chen
+```
+
+**iv) All Instructors by Class Count (descending, top 20 shown)**
+
+```
+21  Craig Pepin
+20  Robert Wakefield
+18  Dana Steinhoff
+15  Jennifer Vincent
+13  Christopher Mendenhall
+ 8  Rachel Hooper
+ 7  Valerie Esposito
+ 7  Joe Eastman
+ 6  Kel Bachus
+ 6  Tarn Foerg
+ 6  Furkan Paligu
+ 6  Sarah Stack
+ 6  Alexandre Tolstenko Nogueira
+ 6  Michael Quayle
+ 6  John Donovan
+ 6  April Mentzer
+ 6  Zoltan Sachs
+ 6  David Ginter
+ 5  Barrie Silver
+ 5  Parthiv Patel
+...
+```
 
 ---
 
@@ -202,3 +262,10 @@ $courses |
 - [ ] Screenshot of query iv result
 - [ ] GitHub link with all three `.ps1` files
 
+---
+
+## GitHub
+
+```
+https://github.com/Dleifnesor/sys320/tree/main/scraping-champlain-classes
+```
