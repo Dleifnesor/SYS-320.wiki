@@ -11,7 +11,7 @@
 ## File Structure
 
 ```
-scraping-champlain-classes/
+Scraping Champlain Classes/
 ├── Get-CourseTable.ps1   # scraper function + translator function
 ├── main.ps1              # dot-sources Get-CourseTable.ps1, prints raw table
 └── queries.ps1           # dot-sources Get-CourseTable.ps1, runs all queries
@@ -19,11 +19,14 @@ scraping-champlain-classes/
 
 ---
 
-## Step 3 — Scraper Function
+## Get-CourseTable.ps1
 
-**`Get-CourseTable.ps1`**
+Contains both the scraper and the translator. Dot-source this file from any other script to load both functions.
 
-Contains both the scraper and the translator so `main.ps1` and `queries.ps1` get both by dot-sourcing a single file.
+Column notes:
+- `Number` from the HTML is renamed to `Class Code`
+- `Times` is split into `Time Start` and `Time End` on the `-` separator
+- TBA rows (9 cells) get an empty string inserted at index 5 before column mapping to fix the column shift
 
 ```powershell
 function Get-CourseTable {
@@ -34,10 +37,10 @@ function Get-CourseTable {
     $response = Invoke-WebRequest -Uri $Url
     $table    = $response.ParsedHtml.getElementsByTagName("table") | Select-Object -First 1
 
-    # @() forces the COM collection into a real PS array so integer indexing works
+    # @() forces COM collection into a real PS array so integer indexing works
     $rows = @($table.getElementsByTagName("tr"))
 
-    # Pull headers from <th> tags; fall back to first row <td> if no <th> present
+    # Extract headers as plain strings
     $headers     = @()
     $headerCells = @($rows[0].getElementsByTagName("th"))
     if ($headerCells.Count -eq 0) {
@@ -49,20 +52,42 @@ function Get-CourseTable {
 
     $courses = @()
     for ($i = 1; $i -lt $rows.Count; $i++) {
-        $cells = @($rows[$i].getElementsByTagName("td"))
-        if ($cells.Count -eq 0) { continue }
+        $comCells = @($rows[$i].getElementsByTagName("td"))
+        if ($comCells.Count -eq 0) { continue }
 
-        # TBA rows omit the Times column (9 cells instead of 10)
-        # Insert an empty string at index 5 to realign columns before mapping
-        if ($cells.Count -eq 9) {
-            $cells = $cells[0..4] + @("") + $cells[5..8]
+        # Extract all innerText into a plain string array before any manipulation
+        $vals = @()
+        foreach ($cell in $comCells) {
+            $vals += $cell.innerText.Trim()
+        }
+
+        # TBA rows omit Times column (9 strings instead of 10)
+        # Insert empty string at index 5 to realign columns
+        if ($vals.Count -eq 9) {
+            $vals = $vals[0..4] + @("") + $vals[5..8]
         }
 
         $obj = [PSCustomObject]@{}
         for ($j = 0; $j -lt $headers.Count; $j++) {
-            $val = if ($j -lt $cells.Count) { $cells[$j].innerText.Trim() } else { "" }
-            $obj | Add-Member -NotePropertyName $headers[$j] -NotePropertyValue $val
+            $v = if ($j -lt $vals.Count) { $vals[$j] } else { "" }
+            $obj | Add-Member -NotePropertyName $headers[$j] -NotePropertyValue $v
         }
+
+        # Rename Number -> Class Code
+        $obj | Add-Member -NotePropertyName "Class Code" -NotePropertyValue $obj.Number
+        $obj.PSObject.Properties.Remove("Number")
+
+        # Split Times -> Time Start / Time End
+        $times = $obj.Times
+        if ($times -match "^(.+?)-(.+)$") {
+            $obj | Add-Member -NotePropertyName "Time Start" -NotePropertyValue $Matches[1]
+            $obj | Add-Member -NotePropertyName "Time End"   -NotePropertyValue $Matches[2]
+        } else {
+            $obj | Add-Member -NotePropertyName "Time Start" -NotePropertyValue $times
+            $obj | Add-Member -NotePropertyName "Time End"   -NotePropertyValue ""
+        }
+        $obj.PSObject.Properties.Remove("Times")
+
         $courses += $obj
     }
 
@@ -79,7 +104,7 @@ function Translate-Days {
         $raw      = $course.Days
         $dayArray = @()
 
-        # Wildcards per lab hint — R = Thursday to avoid clash with T = Tuesday
+        # R = Thursday to avoid clash with T = Tuesday
         if ($raw -like "*M*") { $dayArray += "Monday"    }
         if ($raw -like "*T*") { $dayArray += "Tuesday"   }
         if ($raw -like "*W*") { $dayArray += "Wednesday" }
@@ -95,169 +120,63 @@ function Translate-Days {
 
 ---
 
-## Step 4 — Call via Dot Notation
-
-**`main.ps1`**
+## main.ps1
 
 ```powershell
 . .\Get-CourseTable.ps1
 
-$courses = Get-CourseTable
-$courses
+$FullTable  = Get-CourseTable
+$translated = Translate-Days -CourseTable $FullTable
+
+$FullTable
 ```
-
-Run with:
-
-```powershell
-.\main.ps1
-```
-
-Expected output is the raw course table as custom objects, with `Days` still as a raw string (e.g. `MWF`, `TR`).
 
 ---
 
-## Step 5 — Translator Output
-
-Still in `main.ps1`, or tested interactively:
+## queries.ps1
 
 ```powershell
 . .\Get-CourseTable.ps1
 
-$courses    = Get-CourseTable
-$translated = Translate-Days -CourseTable $courses
-$translated
-```
-
-`Days` is now an array — e.g. `{Monday, Wednesday, Friday}` — which enables `-contains` filtering in subsequent queries.
-
----
-
-## Step 6 — Queries
-
-**`queries.ps1`**
-
-```powershell
-. .\Get-CourseTable.ps1
-
-$courses    = Get-CourseTable
-$translated = Translate-Days -CourseTable $courses
+$FullTable  = Get-CourseTable
+$translated = Translate-Days -CourseTable $FullTable
 
 
-# i) All classes taught by Furkan Paligu
+# i) List all the classes of the instructor Furkan Paligu
 Write-Host "`n--- i) Furkan Paligu's Classes ---`n"
-$courses | Where-Object { $_.Instructor -eq "Furkan Paligu" }
+$FullTable | Where-Object { $_.Instructor -eq "Furkan Paligu" } |
+    Select-Object "Class Code", Instructor, Location, Days, "Time Start", "Time End"
 
 
-# ii) FREE 105 on Wednesdays — display Number and Times only
-Write-Host "`n--- ii) FREE 105 on Wednesdays (Number + Times) ---`n"
+# ii) List all the classes in FREE 105 on Wednesdays, only display Class Code and Times
+Write-Host "`n--- ii) FREE 105 on Wednesdays (Class Code + Times) ---`n"
 $translated | Where-Object {
-    $_.Number -like "*FREE 105*" -and
+    $_.Location -eq "FREE 105" -and
     $_.Days -contains "Wednesday"
-} | Select-Object Number, Times
+} | Select-Object "Time Start", "Time End", "Class Code"
 
 
-# iii) Unique instructors teaching at least one SYS/NET/SEC/FOR/CSI/DAT course
+# iii) Make a list of all instructors that teach at least 1 SYS/NET/SEC/FOR/CSI/DAT course
+# Sort by name and make it unique
 Write-Host "`n--- iii) CIS-track Instructors (sorted, unique) ---`n"
-$courses | Where-Object {
-    $_.Number -like "SYS*" -or
-    $_.Number -like "NET*" -or
-    $_.Number -like "SEC*" -or
-    $_.Number -like "FOR*" -or
-    $_.Number -like "CSI*" -or
-    $_.Number -like "DAT*"
-} | Select-Object -ExpandProperty Instructor |
-    Where-Object { $_ -and $_ -notmatch "^\d" } |
-    Sort-Object -Unique
+$ITSInstructors = $FullTable | Where-Object {
+    $_."Class Code" -like "SYS*" -or
+    $_."Class Code" -like "NET*" -or
+    $_."Class Code" -like "SEC*" -or
+    $_."Class Code" -like "FOR*" -or
+    $_."Class Code" -like "CSI*" -or
+    $_."Class Code" -like "DAT*"
+} | Select-Object Instructor | Sort-Object Instructor -Unique
+$ITSInstructors
 
 
-# iv) All instructors grouped by number of classes, sorted descending
+# iv) Group all instructors by number of classes, sort by class count
 Write-Host "`n--- iv) Instructors by Number of Classes ---`n"
-$courses |
-    Where-Object { $_.Instructor -and $_.Instructor -notmatch "^\d" } |
+$FullTable |
+    Where-Object { $_.Instructor -in $ITSInstructors.Instructor } |
     Group-Object Instructor |
-    Select-Object Name, Count |
+    Select-Object Count, Name |
     Sort-Object Count -Descending
 ```
 
 ---
-
-## Query Notes
-
-The column header in the HTML is `Number`, not `Class Code`. The TBA rows (internships, field experience) omit the `Times` cell entirely, causing a column shift — fixed in `Get-CourseTable` by inserting an empty string at index 5 for any 9-cell row. Rows where `Instructor` parses as a date string (e.g. `1/12 - 5/01`) are filtered out in queries iii and iv with `-notmatch "^\d"`.
-
----
-
-## Expected Results
-
-**i) Furkan Paligu's Classes**
-
-| Number | Course Title | Days | Times |
-|---|---|---|---|
-| CCC 410ITS-01 | Capstone Design | TF | 8:55AM-9:45AM |
-| CCC 412-01 | ITS Capstone Senior Project | MTH | 8:30AM-9:45AM |
-| CSI 230-01 | Linux/Unix Programming | W | 12:15PM-3PM |
-| SEC 335-01 | Eth. Hacking & Pen. Testing | T | 10AM-12:45PM |
-| SYS 320-01 | Automation and Scripting | W | 12:15PM-3PM |
-| SYS 360-01 | Cloud Admin & Deploy. | F | 10AM-12:45PM |
-
-**ii) FREE 105 on Wednesdays**
-
-No results — `FREE` is not a course prefix in this catalog. The assignment uses it as a placeholder example the same way it shows `JOYC 310`. The empty output is correct.
-
-**iii) CIS-track Instructors (SYS/NET/SEC/FOR/CSI/DAT), sorted unique**
-
-```
-Alexandre Tolstenko Nogueira
-Amy Keigwin
-Brian Hall
-David Ginter
-Dean Lawson
-Frank Canovatchel
-Furkan Paligu
-Joe Eastman
-Joseph Letourneau
-Lakysha Patnode
-Mariam Khader
-Murat Gungor
-Paul Igo
-Ryan Gillen
-Vikas Thammanna Gowda
-Wei Kian Chen
-```
-
-**iv) All Instructors by Class Count (descending, top 20 shown)**
-
-```
-21  Craig Pepin
-20  Robert Wakefield
-18  Dana Steinhoff
-15  Jennifer Vincent
-13  Christopher Mendenhall
- 8  Rachel Hooper
- 7  Valerie Esposito
- 7  Joe Eastman
- 6  Kel Bachus
- 6  Tarn Foerg
- 6  Furkan Paligu
- 6  Sarah Stack
- 6  Alexandre Tolstenko Nogueira
- 6  Michael Quayle
- 6  John Donovan
- 6  April Mentzer
- 6  Zoltan Sachs
- 6  David Ginter
- 5  Barrie Silver
- 5  Parthiv Patel
-...
-```
-
----
-
-## Deliverables
-
-- [ ] Screenshot of `queries.ps1` script
-- [ ] Screenshot of query i result
-- [ ] Screenshot of query ii result
-- [ ] Screenshot of query iii result
-- [ ] Screenshot of query iv result
-- [ ] GitHub link with all three `.ps1` files
